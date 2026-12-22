@@ -1,0 +1,108 @@
+name: Code Coverage
+
+on:
+    pull_request:
+        branches: [main, develop]
+
+permissions:
+    contents: read
+    pull-requests: write # Indispensable pour poster le commentaire sur la PR
+
+jobs:
+    coverage-gate:
+        runs-on: ubuntu-latest
+        env:
+            THRESHOLD: 80 # Ton seuil minimum (style Quality Gate Sonar)
+
+        steps:
+            - uses: actions/checkout@v4
+
+            # 1. FRONTEND (JavaScript / Vitest)
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Installer et lancer la couverture Front
+              working-directory: ./frontend
+              run: |
+                  npm ci
+                  npm run test:cov
+
+            # 2. BACKEND (Rust / cargo-llvm-cov)
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: llvm-tools-preview
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: backend
+
+            - uses: taiki-e/install-action@cargo-llvm-cov
+
+            - name: Lancer la couverture Back
+              working-directory: ./backend
+              run: cargo llvm-cov --lcov --output-path lcov.info
+
+            # 3. CALCUL + COMMENTAIRE PR + QUALITY GATE
+            - name: Analyser et commenter la PR (Quality Gate)
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const fs = require('fs');
+                      const threshold = Number(process.env.THRESHOLD);
+
+                      // Lecture couverture Front (Vitest json-summary)
+                      const frontSummary = JSON.parse(
+                        fs.readFileSync('frontend/coverage/coverage-summary.json', 'utf8')
+                      );
+                      const frontPct = frontSummary.total.lines.pct;
+
+                      // Lecture couverture Back (lcov.info : LF = Lines Found, LH = Lines Hit)
+                      const lcov = fs.readFileSync('backend/lcov.info', 'utf8');
+                      let lf = 0, lh = 0;
+                      for (const line of lcov.split('\n')) {
+                        if (line.startsWith('LF:')) lf += Number(line.slice(3));
+                        if (line.startsWith('LH:')) lh += Number(line.slice(3));
+                      }
+                      const backPct = lf > 0 ? Number(((lh / lf) * 100).toFixed(2)) : 0;
+
+                      const frontOk = frontPct >= threshold;
+                      const backOk = backPct >= threshold;
+                      const globalOk = frontOk && backOk;
+
+                      const marker = '<!-- coverage-quality-gate -->';
+                      const body = [
+                        marker,
+                        `### ${globalOk ? '✅ Quality Gate : OK' : '❌ Quality Gate : KO'}`,
+                        '',
+                        '| Composant | Couverture (lignes) | Seuil | Statut |',
+                        '| :--- | :---: | :---: | :---: |',
+                        `| **Frontend (JS)** | **${frontPct}%** | ${threshold}% | ${frontOk ? '✅ OK' : '❌ KO'} |`,
+                        `| **Backend (Rust)** | **${backPct}%** | ${threshold}% | ${backOk ? '✅ OK' : '❌ KO'} |`,
+                      ].join('\n');
+
+                      const { owner, repo } = context.repo;
+                      const issue_number = context.issue.number;
+
+                      // Met à jour le commentaire s'il existe déjà, sinon en crée un
+                      const { data: comments } = await github.rest.issues.listComments({
+                        owner, repo, issue_number
+                      });
+                      const existing = comments.find(c => c.body.includes(marker));
+
+                      if (existing) {
+                        await github.rest.issues.updateComment({
+                          owner, repo, comment_id: existing.id, body
+                        });
+                      } else {
+                        await github.rest.issues.createComment({
+                          owner, repo, issue_number, body
+                        });
+                      }
+
+                      // Fait échouer le check GitHub si < 80%
+                      if (!globalOk) {
+                        core.setFailed(`Couverture insuffisante : Front ${frontPct}% / Back ${backPct}% (seuil : ${threshold}%)`);
+                      }

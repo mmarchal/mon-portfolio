@@ -1,0 +1,11 @@
+on:
+    pull_request:
+        paths:
+            - 'frontend'
+
+jobs:
+    front-security:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check audits
+              run: npm audit --audit-level=high

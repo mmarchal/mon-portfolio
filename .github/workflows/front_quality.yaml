@@ -1,0 +1,11 @@
+on:
+    pull_request:
+        paths:
+            - 'frontend'
+
+jobs:
+    front-quality:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Prettier and Linter
+              run: prettier --check .

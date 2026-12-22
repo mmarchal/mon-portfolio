@@ -1,0 +1,11 @@
+on:
+    pull_request:
+        paths:
+            - 'backend'
+
+jobs:
+    backend-security:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check dependencies
+              run: cargo audit

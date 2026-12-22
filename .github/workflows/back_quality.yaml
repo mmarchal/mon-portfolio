@@ -1,0 +1,11 @@
+on:
+    pull_request:
+        paths:
+            - 'backend'
+
+jobs:
+    backend-quality:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check format
+              run: cargo fmt --check
