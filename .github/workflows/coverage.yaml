@@ -15,7 +15,7 @@ jobs:
             THRESHOLD: 80 # Ton seuil minimum (style Quality Gate Sonar)
 
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             # 1. FRONTEND (JavaScript / Vitest)
             - uses: actions/setup-node@v4
